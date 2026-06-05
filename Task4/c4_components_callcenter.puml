@@ -1,0 +1,56 @@
+@startuml C4 Components - Deposit Service (передача ставок в кол-центр)
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов: Deposit Service\n(кейс передачи ставок в кол-центр)
+
+Person(cc_operator, "Менеджер кол-центра", "Консультирует клиентов по ставкам")
+Person(partner_operator, "Менеджер партнёрского КЦ", "Консультирует клиентов по ставкам")
+
+Container_Boundary(ds, "Deposit Service (Java, Spring Boot)") {
+    Component(rates_controller, "Rates Controller", "Spring REST Controller", "GET /api/v1/deposit-rates\nВозвращает актуальные ставки для кол-центра и других потребителей")
+    Component(deposit_controller, "Deposit Controller", "Spring REST Controller", "POST /api/v1/deposits — подача заявки\nGET /api/v1/deposits/{id} — статус")
+    Component(rates_service, "Rates Service", "Spring Service", "Бизнес-логика ставок: чтение из кэша, персонализация, расчёт")
+    Component(deposit_service, "Deposit Application Service", "Spring Service", "Бизнес-логика заявок: создание, валидация, отслеживание статусов")
+    Component(abs_sync, "ABS Sync Job", "Spring Scheduler", "Периодическая синхронизация ставок из АБС (хранимые процедуры Oracle)")
+    Component(abs_writer, "ABS Writer", "Spring Component", "Запись заявок в АБС через хранимые процедуры Oracle")
+    Component(kafka_producer, "Kafka Producer", "Spring Kafka", "Публикация событий: заявка создана, статус изменён")
+    Component(kafka_consumer, "Kafka Consumer", "Spring Kafka", "Потребление: подтверждения из АБС")
+    Component(sms_client, "SMS Client", "Spring Component", "Отправка SMS-уведомлений через SMS-шлюз")
+    Component(sftp_exporter, "SFTP Rates Exporter", "Spring Scheduler + SFTP", "Генерация CSV-файла ставок по расписанию, выкладка на SFTP-сервер")
+    ComponentDb(ds_db, "БД Deposit Service", "PostgreSQL", "Кэш ставок, заявки, статусы, персональные ставки")
+}
+
+System_Ext(callcenter_system, "Система кол-центра", "React + Spring Boot (подрядчик)")
+System_Ext(sftp_server, "SFTP-сервер", "Linux, OpenSSH")
+System_Ext(partner_system, "Система партнёрского КЦ", "Внешняя система")
+System_Ext(abs, "АБС", "Delphi, Oracle, PL-SQL")
+System_Ext(sms_gateway, "СМС-шлюз", "Телеком-оператор")
+SystemQueue(kafka, "Kafka", "Apache Kafka")
+
+' Внутренние связи Deposit Service
+Rel(rates_controller, rates_service, "Вызов", "")
+Rel(deposit_controller, deposit_service, "Вызов", "")
+Rel(rates_service, ds_db, "SQL", "Чтение ставок из кэша")
+Rel(deposit_service, ds_db, "SQL", "CRUD заявок")
+Rel(deposit_service, abs_writer, "Вызов", "")
+Rel(deposit_service, kafka_producer, "Вызов", "Публикация событий")
+Rel(deposit_service, sms_client, "Вызов", "SMS-уведомления")
+Rel(abs_sync, ds_db, "SQL", "Запись актуальных ставок")
+Rel(abs_sync, abs, "Oracle DB", "Хранимые процедуры: чтение ставок")
+Rel(abs_writer, abs, "Oracle DB", "Хранимые процедуры: запись заявок")
+Rel(kafka_producer, kafka, "Produce", "События заявок и статусов")
+Rel(kafka_consumer, kafka, "Consume", "Подтверждения из АБС")
+Rel(kafka_consumer, deposit_service, "Вызов", "Обновление статусов")
+Rel(sms_client, sms_gateway, "API", "Отправка SMS")
+Rel(sftp_exporter, ds_db, "SQL", "Чтение ставок для генерации файла")
+Rel(sftp_exporter, sftp_server, "SFTP", "Выкладка CSV-файла ставок")
+
+' Внешние потребители
+Rel(callcenter_system, rates_controller, "REST API [HTTPS]", "GET /deposit-rates")
+Rel(partner_system, sftp_server, "SFTP", "Забор файла ставок")
+Rel(cc_operator, callcenter_system, "", "Просмотр ставок")
+Rel(partner_operator, partner_system, "", "Просмотр ставок")
+
+@enduml

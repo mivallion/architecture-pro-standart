@@ -1,0 +1,75 @@
+@startuml C4 Containers - Заявка на кредит онлайн
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров: Заявка на кредит онлайн
+
+Person(client, "Клиент", "Просмотр предложений, подача заявки")
+Person(branch_manager, "Менеджер отделения", "Работа с заявками через АБС")
+
+System_Boundary(credit, "Credit Service (NEW)") {
+    Container(credit_api, "Credit API", "Java, Spring Boot", "REST API: кредитные предложения, заявки, статусы, предодобренные предложения")
+    ContainerDb(credit_db, "БД Credit Service", "PostgreSQL", "Условия кредитов, заявки, статусы, предодобренные предложения")
+    Container(credit_kafka, "Kafka Client", "Spring Kafka", "Producer: события заявок. Consumer: результаты из Кредитного конвейера")
+}
+
+System_Boundary(prescoring, "Pre-Scoring Service (NEW)") {
+    Container(prescoring_engine, "Pre-Scoring Engine", "Python, Flask", "Фоновый расчёт предодобренных предложений по данным БКИ. Запуск по расписанию")
+    ContainerDb(prescoring_config, "Модель скоринга", "Python", "Упрощённая модель для оценки клиента по данным БКИ (не основная система скоринга)")
+}
+
+System_Boundary(ib, "Интернет-банк") {
+    Container(ib_frontend, "Web UI", "React.js", "NEW: раздел кредитов — предодобренные предложения, форма заявки, SMS-подтверждение")
+    Container(ib_monolith, "Монолит ИБ", "ASP.NET MVC 4.5, C#", "Прокси: frontend → Credit Service")
+}
+
+System_Boundary(site, "Сайт") {
+    Container(site_frontend, "Frontend", "React.js", "NEW: страница кредитов — предложения, форма заявки (с паспортными данными)")
+    Container(site_backend, "Backend", "PHP", "Прокси: frontend → Credit Service")
+}
+
+System_Ext(abs, "АБС", "Delphi, Oracle, PL-SQL", "Данные клиентов (хр. процедуры), заявки из отделений, синхронизация статусов")
+System_Ext(credit_pipeline, "Кредитный конвейер", "Camunda BPM, Oracle, Java", "NEW: Kafka consumer для онлайн-заявок. Существующий batch из АБС сохранён")
+System_Ext(scoring, "Система скоринга", "Python, Flask, PostgreSQL", "Без изменений: вызывается только из Кредитного конвейера")
+System_Ext(bki, "БКИ", "REST API", "Кредитная история: для Pre-Scoring и для основного скоринга")
+System_Ext(sms_gateway, "СМС-шлюз", "", "SMS: статус заявки, приглашение в отделение")
+SystemQueue(kafka, "Kafka", "Apache Kafka", "Заявки Credit Service → Кредитный конвейер. Статусы → АБС, SMS")
+
+' Клиент
+Rel(client, ib_frontend, "HTTPS", "Кредиты в ИБ")
+Rel(client, site_frontend, "HTTPS", "Кредиты на сайте")
+
+' ИБ
+Rel(ib_frontend, ib_monolith, "HTTP", "")
+Rel(ib_monolith, credit_api, "REST API", "Прокси")
+
+' Сайт
+Rel(site_frontend, site_backend, "HTTP", "")
+Rel(site_backend, credit_api, "REST API", "Прокси")
+
+' Credit Service
+Rel(credit_api, credit_db, "SQL", "Заявки, предложения, статусы")
+Rel(credit_api, credit_kafka, "", "События")
+Rel(credit_api, sms_gateway, "API", "SMS по статусам")
+Rel(credit_api, abs, "Oracle DB", "Данные клиентов (хр. процедуры)")
+
+' Kafka
+Rel(credit_kafka, kafka, "Produce/Consume", "Заявки → Конвейер, статусы → АБС")
+
+' Кредитный конвейер
+Rel(credit_pipeline, kafka, "Consume", "NEW: приём онлайн-заявок напрямую")
+Rel(credit_pipeline, scoring, "API", "Скоринг при обработке заявки")
+Rel(scoring, bki, "REST API", "Кредитная история (онлайн)")
+
+' Pre-Scoring
+Rel(prescoring_engine, bki, "REST API", "Кредитная история для предрасчёта")
+Rel(prescoring_engine, abs, "Oracle DB", "Данные клиентов (хр. процедуры)")
+Rel(prescoring_engine, credit_db, "SQL", "Запись предодобренных предложений")
+Rel(prescoring_engine, prescoring_config, "", "Упрощённая модель оценки")
+
+' АБС
+Rel(abs, kafka, "Consume", "Синхронизация статусов кредитных заявок")
+Rel(branch_manager, abs, "", "Подача/продолжение заявки")
+
+@enduml

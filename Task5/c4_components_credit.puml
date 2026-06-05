@@ -1,0 +1,77 @@
+@startuml C4 Components - Credit Service и Pre-Scoring Service (заявка на кредит онлайн)
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов: Credit Service и Pre-Scoring Service\n(заявка на кредит онлайн)
+
+Person(client, "Клиент", "Подача заявки на кредит")
+Person(branch_manager, "Менеджер отделения", "Работа с заявками через АБС")
+
+Container_Boundary(credit, "Credit Service (Java, Spring Boot)") {
+    Component(offers_controller, "Offers Controller", "Spring REST Controller", "GET /api/v1/credit-offers — доступные кредиты\nGET /api/v1/credit-offers/pre-approved — предодобренные предложения")
+    Component(application_controller, "Application Controller", "Spring REST Controller", "POST /api/v1/credit-applications — подача заявки\nGET /api/v1/credit-applications/{id} — статус")
+    Component(offers_service, "Offers Service", "Spring Service", "Бизнес-логика предложений: чтение условий из кэша, предодобренные предложения из БД")
+    Component(application_service, "Application Service", "Spring Service", "Бизнес-логика заявок: создание, валидация, SMS-подтверждение, отслеживание статусов")
+    Component(preapproval_checker, "Pre-Approval Checker", "Spring Service", "Проверка наличия предодобренного предложения при подаче заявки. Упрощённый повторный скоринг")
+    Component(kafka_producer, "Kafka Producer", "Spring Kafka", "Публикация событий: заявка создана, заявка по предодобрению")
+    Component(kafka_consumer, "Kafka Consumer", "Spring Kafka", "Потребление: результаты обработки из Кредитного конвейера, обновление статусов")
+    Component(abs_client, "ABS Client", "Spring Component", "Чтение данных клиентов из АБС (хранимые процедуры). Синхронизация статусов")
+    Component(sms_client, "SMS Client", "Spring Component", "SMS-уведомления: статус заявки, приглашение в отделение")
+    ComponentDb(credit_db, "БД Credit Service", "PostgreSQL", "Условия кредитов, заявки, статусы, предодобренные предложения")
+}
+
+Container_Boundary(prescoring, "Pre-Scoring Service (Python, Flask)") {
+    Component(prescoring_api, "Pre-Scoring API", "Flask REST", "Эндпоинт для ручного запуска скоринга по клиенту (сайт: предодобрение по паспортным данным)")
+    Component(batch_scorer, "Batch Scorer", "Python Scheduler (APScheduler)", "Фоновый массовый расчёт предодобренных предложений для существующих клиентов. Запуск по расписанию (ночью)")
+    Component(scoring_engine, "Scoring Engine", "Python", "Упрощённая модель оценки кредитоспособности на основе данных БКИ и базовых данных клиента")
+    Component(bki_client, "BKI Client", "Python requests", "REST API клиент к Бюро кредитных историй")
+    Component(abs_reader, "ABS Reader", "Python cx_Oracle", "Чтение данных клиентов из АБС через хранимые процедуры")
+    Component(result_writer, "Result Writer", "Python psycopg2", "Запись предодобренных предложений в БД Credit Service")
+}
+
+System_Ext(abs, "АБС", "Delphi, Oracle, PL-SQL")
+System_Ext(credit_pipeline, "Кредитный конвейер", "Camunda BPM, Oracle, Java")
+System_Ext(bki, "БКИ", "REST API")
+System_Ext(sms_gateway, "СМС-шлюз", "")
+System_Ext(ib_monolith, "Монолит ИБ", "ASP.NET MVC 4.5")
+System_Ext(site_backend, "Backend Сайта", "PHP")
+SystemQueue(kafka, "Kafka", "Apache Kafka")
+
+' Credit Service: внутренние связи
+Rel(offers_controller, offers_service, "Вызов", "")
+Rel(application_controller, application_service, "Вызов", "")
+Rel(offers_service, credit_db, "SQL", "Чтение условий и предодобренных предложений")
+Rel(application_service, credit_db, "SQL", "CRUD заявок")
+Rel(application_service, preapproval_checker, "Вызов", "Проверка предодобрения")
+Rel(application_service, kafka_producer, "Вызов", "Публикация событий заявок")
+Rel(application_service, sms_client, "Вызов", "SMS-уведомления")
+Rel(preapproval_checker, credit_db, "SQL", "Чтение предодобренных предложений")
+Rel(abs_client, abs, "Oracle DB", "Хранимые процедуры: данные клиентов, синхронизация статусов")
+Rel(kafka_producer, kafka, "Produce", "Заявки → Кредитный конвейер")
+Rel(kafka_consumer, kafka, "Consume", "Результаты обработки из конвейера")
+Rel(kafka_consumer, application_service, "Вызов", "Обновление статусов заявок")
+Rel(sms_client, sms_gateway, "API", "SMS по статусам")
+
+' Pre-Scoring Service: внутренние связи
+Rel(batch_scorer, scoring_engine, "Вызов", "Расчёт скоринга для каждого клиента")
+Rel(prescoring_api, scoring_engine, "Вызов", "Скоринг по паспортным данным (сайт)")
+Rel(scoring_engine, bki_client, "Вызов", "Запрос кредитной истории")
+Rel(scoring_engine, abs_reader, "Вызов", "Данные клиентов")
+Rel(bki_client, bki, "REST API", "Кредитная история")
+Rel(abs_reader, abs, "Oracle DB", "Хранимые процедуры: данные клиентов")
+Rel(batch_scorer, result_writer, "Вызов", "Сохранение результатов")
+Rel(prescoring_api, result_writer, "Вызов", "Сохранение результата предодобрения")
+Rel(result_writer, credit_db, "SQL", "Запись предодобренных предложений")
+
+' Внешние входящие связи
+Rel(ib_monolith, offers_controller, "REST API", "Прокси: кредитные предложения")
+Rel(ib_monolith, application_controller, "REST API", "Прокси: подача заявки")
+Rel(site_backend, offers_controller, "REST API", "Прокси: кредитные предложения")
+Rel(site_backend, application_controller, "REST API", "Прокси: подача заявки")
+Rel(site_backend, prescoring_api, "REST API", "Предодобрение по паспортным данным")
+
+' Кредитный конвейер
+Rel(credit_pipeline, kafka, "Consume", "Приём онлайн-заявок")
+
+@enduml
