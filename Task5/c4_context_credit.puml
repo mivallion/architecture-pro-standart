@@ -1,0 +1,32 @@
+@startuml C4 Context - Заявка на кредит онлайн
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Контекстная диаграмма: Заявка на кредит онлайн
+
+Person(client, "Клиент", "Просмотр предложений, подача заявки на кредит")
+Person(branch_manager, "Менеджер отделения", "Подача/продолжение заявки через АБС")
+Person(credit_manager, "Менеджер кредитования", "Обработка заявок в Кредитном конвейере")
+
+System(credit_system, "Система кредитования онлайн", "Приём заявок, предодобренные предложения, фоновый скоринг, интеграция с Кредитным конвейером")
+
+System_Ext(abs, "АБС", "Учёт операций, данные клиентов, заявки из отделений")
+System_Ext(credit_pipeline, "Кредитный конвейер", "Обработка заявок, вызов скоринга (Camunda BPM)")
+System_Ext(scoring, "Система кредитного скоринга", "Расчёт скоринга при обработке заявки (Python, Flask)")
+System_Ext(bki, "Бюро кредитных историй", "Кредитная история клиентов (REST API)")
+System_Ext(sms_gateway, "СМС-шлюз", "SMS-уведомления по статусам заявок")
+System_Ext(deposit_service, "Deposit Service", "Переиспользование SMS-интеграции")
+
+Rel(client, credit_system, "Просмотр предложений, подача заявки [HTTPS]")
+Rel(branch_manager, abs, "Подача/продолжение заявки")
+Rel(credit_manager, credit_pipeline, "Обработка заявок")
+Rel(credit_system, credit_pipeline, "Заявки напрямую (Kafka) [минуя batch АБС]")
+Rel(credit_system, bki, "Предодобрение: запрос кредитной истории [REST API]")
+Rel(credit_system, abs, "Данные клиентов [хр. процедуры], синхронизация статусов [Kafka]")
+Rel(credit_system, sms_gateway, "SMS по статусам заявки")
+Rel(credit_pipeline, scoring, "Запрос скоринга при обработке [API]")
+Rel(scoring, bki, "Кредитная история [REST API, онлайн]")
+Rel(abs, credit_pipeline, "Заявки из отделений [batch, 1/сутки]")
+
+@enduml

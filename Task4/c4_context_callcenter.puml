@@ -1,0 +1,27 @@
+@startuml C4 Context - Передача ставок в кол-центр
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Контекстная диаграмма: Передача ставок в кол-центр
+
+Person(cc_operator, "Менеджер кол-центра", "Консультирует клиентов по ставкам депозитов")
+Person(partner_operator, "Менеджер партнёрского КЦ", "Консультирует клиентов по ставкам депозитов")
+Person(backoffice, "Менеджер бэк-офиса", "Обновляет ставки в АБС")
+
+System(deposit_system, "Система открытия депозитов онлайн", "Кэш ставок, заявки, SMS, интеграция с АБС и кол-центром")
+
+System_Ext(abs, "АБС", "Источник ставок (через Deposit Service)")
+System_Ext(callcenter_system, "Система кол-центра", "Отображение ставок операторам (подрядчик)")
+System_Ext(partner_system, "Система партнёрского КЦ", "Приём ставок через файлы (SFTP)")
+System_Ext(sftp, "SFTP-сервер", "Файловый обмен со ставками")
+
+Rel(backoffice, abs, "Обновление ставок")
+Rel(abs, deposit_system, "Синхронизация ставок (через хр. процедуры)")
+Rel(deposit_system, callcenter_system, "REST API: ставки")
+Rel(deposit_system, sftp, "Выкладка файла ставок [SFTP]")
+Rel(sftp, partner_system, "Забор файла ставок [SFTP]")
+Rel(cc_operator, callcenter_system, "Просмотр ставок")
+Rel(partner_operator, partner_system, "Просмотр ставок")
+
+@enduml

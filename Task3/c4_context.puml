@@ -1,0 +1,27 @@
+@startuml C4 Context - Открытие депозитов онлайн (MVP)
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Контекстная диаграмма: Открытие депозитов онлайн (MVP)
+
+Person(client, "Клиент", "Просмотр ставок, подача заявки на депозит")
+Person(backoffice, "Менеджер бэк-офиса", "Обработка заявок, управление ставками")
+Person(callcenter, "Менеджер кол-центра", "Обработка заявок с сайта")
+
+System(deposit_system, "Система открытия депозитов онлайн", "Приём заявок, отображение ставок, SMS-уведомления, интеграция с АБС")
+
+System_Ext(abs, "АБС", "Автоматизированная банковская система. Учёт операций, бухгалтерия, ставки, заявки")
+System_Ext(sms_gateway, "СМС-шлюз", "Отправка SMS-уведомлений клиентам через телеком-оператора")
+System_Ext(callcenter_system, "Система кол-центра", "Обработка обращений, работа по скриптам (подрядчик)")
+System_Ext(telecom, "Телеком-оператор", "Физическая отправка SMS")
+
+Rel(client, deposit_system, "Просмотр ставок, подача заявки [HTTPS]")
+Rel(backoffice, deposit_system, "Обработка заявок, управление ставками")
+Rel(callcenter, deposit_system, "Обработка заявок с сайта")
+Rel(deposit_system, abs, "Чтение/запись ставок и заявок [хр. процедуры Oracle]")
+Rel(deposit_system, sms_gateway, "SMS-уведомления [API]")
+Rel(deposit_system, callcenter_system, "Маршрутизация заявок с сайта")
+Rel(sms_gateway, telecom, "Отправка SMS")
+
+@enduml

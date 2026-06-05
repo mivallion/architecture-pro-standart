@@ -1,0 +1,70 @@
+@startuml C4 Containers - Открытие депозитов онлайн (MVP)
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров: Открытие депозитов онлайн (MVP)
+
+Person(client, "Клиент", "Просмотр ставок, подача заявки")
+Person(backoffice, "Менеджер бэк-офиса", "Обработка заявок, управление ставками")
+
+System_Boundary(ib, "Интернет-банк") {
+    Container(ib_frontend, "Web UI", "React.js", "Раздел депозитов: список ставок, форма заявки, SMS-подтверждение")
+    Container(ib_monolith, "Монолит ИБ", "ASP.NET MVC 4.5, C#", "Проксирование запросов frontend в Deposit Service. Аутентификация/авторизация")
+    ContainerDb(ib_db, "БД ИБ", "MS SQL", "Данные пользователей, сессии, существующие платежи")
+}
+
+System_Boundary(ds, "Deposit Service (NEW)") {
+    Container(ds_api, "Deposit API", "Java, Spring Boot", "REST API: ставки, заявки, статусы. Бизнес-логика депозитов. Интеграция с SMS-шлюзом")
+    ContainerDb(ds_db, "БД Deposit Service", "PostgreSQL", "Кэш ставок, заявки, статусы заявок, персональные ставки")
+    Container(ds_kafka_client, "Kafka Client", "Spring Kafka", "Producer: события о заявках и статусах. Consumer: подтверждения из АБС")
+}
+
+System_Boundary(abs, "АБС") {
+    Container(abs_desktop, "Desktop Client", "Delphi", "Интерфейс управления ставками (замена Excel), обработка заявок")
+    Container(abs_core, "Ядро АБС", "PL-SQL, Oracle", "Новые пакеты: deposit_rates, deposit_applications. Хранимые процедуры для приёма заявок")
+    ContainerDb(abs_db, "БД АБС", "Oracle", "Новые таблицы: deposit_rates, deposit_applications")
+}
+
+System_Ext(sms_gateway, "СМС-шлюз", "Отправка SMS-уведомлений")
+System_Ext(website, "Сайт", "PHP, React.js", "Страница депозитов, форма заявки (телефон + ФИО)")
+System_Ext(callcenter_system, "Система кол-центра", "React, Spring Boot, PostgreSQL", "Видит заявки через АБС (существующая интеграция)")
+SystemQueue(kafka, "Kafka", "Apache Kafka", "Шина событий: заявки, статусы, подтверждения. Развязка Deposit Service и АБС")
+
+' Клиентские связи
+Rel(client, ib_frontend, "HTTPS", "Просмотр ставок, подача заявки")
+Rel(client, website, "HTTPS", "Просмотр ставок, подача заявки")
+
+' Интернет-банк внутренние
+Rel(ib_frontend, ib_monolith, "HTTP", "")
+Rel(ib_monolith, ib_db, "SQL", "")
+
+' Интернет-банк → Deposit Service
+Rel(ib_monolith, ds_api, "REST API", "Прокси-запросы frontend")
+
+' Сайт → Deposit Service
+Rel(website, ds_api, "REST API", "Ставки, заявки")
+
+' Deposit Service внутренние
+Rel(ds_api, ds_db, "SQL", "Чтение/запись ставок и заявок")
+Rel(ds_api, ds_kafka_client, "", "Публикация/потребление событий")
+
+' Deposit Service → внешние
+Rel(ds_api, abs_core, "Oracle DB", "Хранимые процедуры: запись заявок, чтение ставок")
+Rel(ds_api, sms_gateway, "API", "SMS-уведомления: подтверждение ставки, открытие депозита")
+
+' Kafka
+Rel(ds_kafka_client, kafka, "Produce/Consume", "События заявок и статусов")
+
+' АБС внутренние
+Rel(abs_desktop, abs_core, "", "")
+Rel(abs_core, abs_db, "SQL", "")
+Rel(abs_core, kafka, "Consume", "Обновление статусов заявок из Deposit Service")
+
+' Кол-центр видит через АБС
+Rel(callcenter_system, abs_core, "Существующая интеграция", "Заявки с сайта доступны через АБС")
+
+' Менеджер бэк-офиса
+Rel(backoffice, abs_desktop, "", "Обработка заявок, управление ставками")
+
+@enduml

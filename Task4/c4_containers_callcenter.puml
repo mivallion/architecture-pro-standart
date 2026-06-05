@@ -1,0 +1,44 @@
+@startuml C4 Containers - Передача ставок в кол-центр
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров: Передача ставок в кол-центр
+
+Person(cc_operator, "Менеджер кол-центра", "Консультирует клиентов")
+Person(partner_operator, "Менеджер партнёрского КЦ", "Консультирует клиентов")
+
+System_Boundary(ds, "Deposit Service") {
+    Container(ds_api, "Deposit API", "Java, Spring Boot", "REST API: ставки, заявки. NEW: endpoint /deposit-rates для кол-центра")
+    ContainerDb(ds_db, "БД Deposit Service", "PostgreSQL", "Кэш ставок (источник для всех потребителей)")
+    Container(ds_kafka_client, "Kafka Client", "Spring Kafka", "События заявок и статусов")
+    Container(ds_scheduler, "Scheduled Job", "Spring Scheduler", "NEW: генерация файла ставок (CSV) по расписанию, выкладка на SFTP")
+    Container(ds_sftp_client, "SFTP Client", "Spring Integration SFTP", "NEW: загрузка файла ставок на SFTP-сервер")
+}
+
+System_Ext(callcenter_system, "Система кол-центра", "React + Spring Boot, PostgreSQL (подрядчик)", "NEW: модуль просмотра ставок, consumer Deposit API")
+System_Ext(partner_system, "Система партнёрского КЦ", "Внешняя система", "Забирает файл со ставками по SFTP")
+System_Ext(sftp_server, "SFTP-сервер", "Linux, OpenSSH", "NEW: файловый обмен. Deposit Service = write, партнёрский КЦ = read")
+System_Ext(abs, "АБС", "Delphi, Oracle, PL-SQL", "Источник ставок (без изменений для данного кейса)")
+SystemQueue(kafka, "Kafka", "Apache Kafka", "Шина событий")
+
+' Deposit Service внутренние
+Rel(ds_api, ds_db, "SQL", "Чтение ставок из кэша")
+Rel(ds_api, ds_kafka_client, "", "События")
+Rel(ds_scheduler, ds_db, "SQL", "Чтение ставок для генерации файла")
+Rel(ds_scheduler, ds_sftp_client, "", "Передача файла")
+Rel(ds_kafka_client, kafka, "Produce/Consume", "")
+
+' Кол-центр
+Rel(callcenter_system, ds_api, "REST API [HTTPS]", "GET /deposit-rates")
+Rel(cc_operator, callcenter_system, "", "Просмотр ставок")
+
+' Партнёрский КЦ
+Rel(ds_sftp_client, sftp_server, "SFTP", "Выкладка файла ставок")
+Rel(partner_system, sftp_server, "SFTP", "Забор файла ставок")
+Rel(partner_operator, partner_system, "", "Просмотр ставок")
+
+' АБС
+Rel(abs, ds_api, "Существующая интеграция", "Синхронизация ставок")
+
+@enduml
